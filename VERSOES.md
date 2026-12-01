@@ -50,3 +50,17 @@ tabelas `atletas`, `ligas`, `etapas` (inclui `estado_chaveamento`, `modo_ranking
 `etapa_resultados`, `etapa_tokens`, `pontos_colocacao`, `categorias`; views
 `ranking_geral` e `ranking_por_liga`; gatilhos `etapa_atividade` e
 `etapa_toque_*` (atualizam `atualizado_em`). Scripts em `supabase/`.
+
+---
+
+## v1.1 — 30/11/2026 (commit 8860d61, ramificação `versao-v1.1`)
+Tudo da v1.0 + **estimativa de duração da categoria**.
+
+- Card "⏱️ Estimativa de duração" no ADM da etapa: nível (Iniciante 30 min,
+  Intermediário 25, Avançado/Livre 25, Profissional 20, Personalizado), tempo
+  médio por jogo e quadras disponíveis → total de jogos, horários de jogo e
+  duração (com detalhe por fase em grupos + eliminatória). Jogos contra BYE
+  não contam. Atualiza sozinho ao mudar duplas/formato/classificados.
+- Banco: colunas novas em `beat_torneio.etapas`: `nivel_jogo` (text),
+  `tempo_medio_jogo` (int), `quadras` (int). Só adição, não afeta a v1.0.
+- Para voltar à v1.0: usar o branch `versao-v1.0` (as colunas novas podem ficar).
