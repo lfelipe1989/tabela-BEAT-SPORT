@@ -16,6 +16,10 @@ export async function PATCH(req, { params }) {
     if (body.formato !== undefined) update.formato = body.formato;
     if (body.data_evento !== undefined) update.data_evento = body.data_evento;
     if (body.disputa_terceiro !== undefined) update.disputa_terceiro = body.disputa_terceiro;
+    const posInt = (v, max) => (v === null || v === '' ? null : Math.max(1, Math.min(max, parseInt(v) || 1)));
+    if (body.nivel_jogo !== undefined) update.nivel_jogo = body.nivel_jogo ? String(body.nivel_jogo).slice(0, 40) : null;
+    if (body.tempo_medio_jogo !== undefined) update.tempo_medio_jogo = posInt(body.tempo_medio_jogo, 240);
+    if (body.quadras !== undefined) update.quadras = posInt(body.quadras, 50);
     if (body.modo_ranking !== undefined) {
       update.modo_ranking = body.modo_ranking;
       update.liga_id = body.modo_ranking === 'liga' ? body.liga_id || null : null;

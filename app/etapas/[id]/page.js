@@ -6,6 +6,7 @@ import { getAdminPassword } from '../../../lib/adminClient';
 import PageHeader from '../../../components/PageHeader';
 import {
   performDraw,
+  estimateSchedule,
   computeStandings,
   computeSetsResult,
   advanceBracket,
@@ -64,12 +65,15 @@ export default function EtapaPage() {
   const [participanteEditForm, setParticipanteEditForm] = useState(null);
   const [byeChoice, setByeChoice] = useState({});
   const [saveError, setSaveError] = useState('');
+  const [estForm, setEstForm] = useState(null);
+  const [estSaved, setEstSaved] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     const { data: e } = await supabase.from('etapas').select('*').eq('id', id).single();
     setEtapa(e);
     setEtapaForm(e);
+    setEstForm({ nivel: (e && e.nivel_jogo) || '', tempo: (e && e.tempo_medio_jogo) || '', quadras: (e && e.quadras) || '' });
     const { data: parts } = await supabase.from('etapa_participantes').select('*').eq('etapa_id', id);
     setParticipantes(parts || []);
     const { data: lg } = await supabase.from('ligas').select('*').order('nome');
@@ -447,6 +451,56 @@ export default function EtapaPage() {
 
   const graph = buildMatchGraph(torneio, etapa.disputa_terceiro);
 
+  const NIVEIS = [
+    { k: 'iniciante', nome: 'Iniciante', min: 30 },
+    { k: 'intermediario', nome: 'Intermediário', min: 25 },
+    { k: 'avancado', nome: 'Avançado / Livre', min: 25 },
+    { k: 'profissional', nome: 'Profissional', min: 20 },
+    { k: 'personalizado', nome: 'Personalizado', min: null },
+  ];
+  const fmtDur = (min) => {
+    const h = Math.floor(min / 60);
+    const m = Math.round(min % 60);
+    if (h === 0) return `${m}min`;
+    return m ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`;
+  };
+  const estTempo = parseInt(estForm && estForm.tempo) || 0;
+  const estQuadras = parseInt(estForm && estForm.quadras) || 0;
+  const estUsaSorteio = !!(torneio && torneio.groups && torneio.groups.length);
+  const estimativa =
+    estTempo > 0 && estQuadras > 0 && participantes.length >= 2
+      ? estimateSchedule({
+          formato: etapa.formato,
+          n: participantes.length,
+          numGroups: estUsaSorteio ? torneio.groups.length : numGroups,
+          qualifiersPerGroup: (torneio && torneio.qualifiersPerGroup) || qualifiersPerGroup,
+          extraQualifiers: torneio && torneio.groups ? torneio.extraQualifiers || 0 : extraEnabled ? extraQualifiers : 0,
+          thirdPlace: !!etapa.disputa_terceiro,
+          courts: estQuadras,
+          minutes: estTempo,
+        })
+      : null;
+
+  async function handleSaveEstimativa() {
+    const password = getAdminPassword();
+    if (!password) return;
+    const res = await fetch(`/api/etapas/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'x-admin-password': password },
+      body: JSON.stringify({
+        nivel_jogo: estForm.nivel || null,
+        tempo_medio_jogo: estForm.tempo === '' ? null : estForm.tempo,
+        quadras: estForm.quadras === '' ? null : estForm.quadras,
+      }),
+    });
+    if (res.ok) {
+      setEstSaved('Salvo ✓');
+      setTimeout(() => setEstSaved(''), 2500);
+    } else {
+      setEstSaved('Erro ao salvar');
+    }
+  }
+
   return (
     <GraphContext.Provider value={graph}>
     <div className="page">
@@ -752,6 +806,67 @@ export default function EtapaPage() {
               })()}
             </>
           )}
+        </div>
+      )}
+
+      {estForm && (
+        <div className="card">
+          <h2 className="section-title">⏱️ Estimativa de duração</h2>
+          <div className="grid2">
+            <div className="field">
+              <label className="field-label">Nível da categoria</label>
+              <select
+                value={estForm.nivel}
+                onChange={(e) => {
+                  const n = NIVEIS.find((x) => x.k === e.target.value);
+                  setEstForm({ ...estForm, nivel: e.target.value, tempo: n && n.min ? n.min : estForm.tempo });
+                }}
+              >
+                <option value="">Selecione…</option>
+                {NIVEIS.map((n) => (
+                  <option key={n.k} value={n.k}>{n.nome}{n.min ? ` (${n.min} min)` : ''}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label className="field-label">Tempo médio por jogo (min)</label>
+              <input
+                type="number"
+                min="1"
+                value={estForm.tempo}
+                onChange={(e) => setEstForm({ ...estForm, tempo: e.target.value, nivel: 'personalizado' })}
+              />
+            </div>
+            <div className="field">
+              <label className="field-label">Quadras disponíveis</label>
+              <input type="number" min="1" value={estForm.quadras} onChange={(e) => setEstForm({ ...estForm, quadras: e.target.value })} />
+            </div>
+          </div>
+          {estimativa ? (
+            <div style={{ marginTop: 12, background: 'var(--n-cream)', padding: 12, borderRadius: 10 }}>
+              <div style={{ fontSize: 22, fontWeight: 700 }}>⏱️ {fmtDur(estimativa.minutos)}</div>
+              <div style={{ opacity: 0.8, marginBottom: 8 }}>
+                {estimativa.jogos} jogos · {estimativa.slots} horário{estimativa.slots > 1 ? 's' : ''} de jogo · {estQuadras} quadra{estQuadras > 1 ? 's' : ''} · {estTempo} min/jogo
+              </div>
+              {estimativa.phases.length > 1 &&
+                estimativa.phases.map((p) => (
+                  <div key={p.nome} style={{ fontSize: 14 }}>
+                    {p.nome}: {p.jogos} jogos · {fmtDur(p.minutos)}
+                  </div>
+                ))}
+              <div style={{ fontSize: 12, opacity: 0.65, marginTop: 8 }}>
+                Cálculo com {participantes.length} duplas (jogos contra BYE não contam), sem intervalos entre fases e com as quadras sempre ocupadas. Se mudar duplas, formato ou classificados, a estimativa se atualiza.
+              </div>
+            </div>
+          ) : (
+            <div className="empty-hint" style={{ marginTop: 10 }}>
+              Informe o tempo médio e as quadras (e tenha ao menos 2 duplas) para ver a estimativa.
+            </div>
+          )}
+          <div style={{ marginTop: 10, display: 'flex', gap: 10, alignItems: 'center' }}>
+            <button className="btn btn-primary" onClick={handleSaveEstimativa}>Salvar</button>
+            {estSaved && <span>{estSaved}</span>}
+          </div>
         </div>
       )}
 
